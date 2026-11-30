@@ -1,6 +1,9 @@
 import Foundation
 
 enum CurveReference: String, Codable, CaseIterable {
+    /// The sensor the user picked for the menu bar; when none is selected this
+    /// resolves to the hottest sensor, which is what the menu bar then shows.
+    case selected
     case hotspot
     case cpu
     case gpu
@@ -8,6 +11,7 @@ enum CurveReference: String, Codable, CaseIterable {
 
     var title: String {
         switch self {
+        case .selected: return "Selected sensor"
         case .hotspot: return "Hottest sensor"
         case .cpu: return "CPU average"
         case .gpu: return "GPU average"
@@ -89,11 +93,11 @@ enum ProfileLibrary {
                     reference: .hotspot, modes: [:], builtIn: true),
             Profile(id: "silent", name: "Silent",
                     detail: "Hold every fan at its minimum until a thermal override kicks in.",
-                    reference: .hotspot,
+                    reference: .selected,
                     modes: fanModeMap(fanCount) { .fixed(0) }, builtIn: true),
             Profile(id: "balanced", name: "Balanced",
                     detail: "Gentle ramp: fans start moving around 60 °C.",
-                    reference: .hotspot,
+                    reference: .selected,
                     modes: fanModeMap(fanCount) {
                         .curve([CurvePoint(temp: 52, level: 0), CurvePoint(temp: 62, level: 0.12),
                                 CurvePoint(temp: 72, level: 0.32), CurvePoint(temp: 82, level: 0.58),
@@ -101,7 +105,7 @@ enum ProfileLibrary {
                     }, builtIn: true),
             Profile(id: "cool", name: "Cool",
                     detail: "Keeps the chassis cool, audible sooner.",
-                    reference: .hotspot,
+                    reference: .selected,
                     modes: fanModeMap(fanCount) {
                         .curve([CurvePoint(temp: 45, level: 0.08), CurvePoint(temp: 58, level: 0.28),
                                 CurvePoint(temp: 70, level: 0.55), CurvePoint(temp: 82, level: 0.85),
@@ -114,7 +118,7 @@ enum ProfileLibrary {
         ]
         profiles.append(Profile(id: customID, name: "Custom curve",
                                 detail: "Your own ramp, edited in the Sensors window.",
-                                reference: .hotspot,
+                                reference: .selected,
                                 modes: fanModeMap(fanCount) {
                                     .curve([CurvePoint(temp: 50, level: 0), CurvePoint(temp: 70, level: 0.4),
                                             CurvePoint(temp: 90, level: 1)])

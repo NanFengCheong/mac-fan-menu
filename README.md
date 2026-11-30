@@ -10,7 +10,7 @@ Macs Fan Control is a great tool that ships a privileged daemon, a background up
 
 - **Live menu bar readout** — hottest temperature, RPM, and up to three sensors of your choice, refreshed every second — including inside an open menu.
 - **Sensible sensor list** — the SMC exposes 3,400+ keys; Fan Menu walks them once, keeps the ones that carry real temperatures, and collapses families of identical sensors (100+ CPU core thermistors) into a single averaged row with the peak alongside. What you see is ten meaningful numbers, not a core dump.
-- **Profiles** — Firmware automatic, Silent, Balanced, Cool, Maximum, and an editable custom curve. Every profile scales to each fan's real min/max range.
+- **Profiles** — Firmware automatic, Silent, Balanced, Cool, Maximum, and an editable custom curve. Every profile scales to each fan's real min/max range, and every curve is evaluated against the sensor you picked for the menu bar (remembered across launches) — pick "CPU avg" and the Balanced ramp follows CPU average; with nothing selected it tracks the hottest sensor.
 - **Per-fan control** — any fan can be pinned to a fixed RPM or put on a temperature curve referenced against the hottest sensor, CPU average, GPU average or battery temperature.
 - **Automatic fallback, always** —
   - sensors stop reporting → fans released to the firmware,

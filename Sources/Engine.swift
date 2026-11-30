@@ -221,6 +221,11 @@ final class Engine {
         guard kind != .hotspot else { return hotspot }
         let group: SensorGroup
         switch kind {
+        case .selected:
+            // Curves follow the remembered menu bar sensor; if it stops reporting,
+            // degrade to the machine peak rather than freezing the ramp.
+            if let id = settings.menuBarKeys.first, let value = value(for: id) { return value }
+            return hotspot
         case .cpu: group = .cpu
         case .gpu: group = .gpu
         case .battery: group = .battery
@@ -234,8 +239,11 @@ final class Engine {
 
     func profileList() -> [Profile] {
         var list = ProfileLibrary.builtIns(fanCount: max(fans.count, 1))
-        if let custom = settings.customProfile,
+        if var custom = settings.customProfile,
            let index = list.firstIndex(where: { $0.id == custom.id }) {
+            // Stored before curves could track the selected sensor; there is no
+            // picker for references, so normalize instead of keeping a stale one.
+            custom.reference = .selected
             list[index] = custom
         }
         return list

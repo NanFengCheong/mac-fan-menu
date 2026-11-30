@@ -97,7 +97,12 @@ final class MenuBarController: NSObject, NSMenuDelegate {
             item.target = self
             item.representedObject = profile.id
             item.state = profile.id == active ? .on : .off
-            item.toolTip = profile.detail
+            if profile.reference == .selected, let id = engine.settings.menuBarKeys.first {
+                let value = engine.value(for: id).map { " \(engine.formatTemp($0))" } ?? ""
+                item.toolTip = "\(profile.detail) Tracking \(engine.displayTitle(for: id))\(value)."
+            } else {
+                item.toolTip = profile.detail
+            }
             submenu.addItem(item)
         }
         container.submenu = submenu
