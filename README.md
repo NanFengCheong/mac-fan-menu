@@ -12,6 +12,10 @@ Macs Fan Control is a great tool that ships a privileged daemon, a background up
   <img src="docs/window.png" width="500" alt="Sensor and fan window">
 </p>
 
+<p align="center">
+  <img src="docs/sensors.png" width="300" alt="Sensors submenu with live values">
+</p>
+
 ## Features
 
 - **Live menu bar readout** — hottest temperature, RPM, and up to three sensors of your choice, refreshed every second — including inside an open menu.

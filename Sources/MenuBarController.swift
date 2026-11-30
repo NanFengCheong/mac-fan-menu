@@ -45,6 +45,37 @@ final class MenuBarController: NSObject, NSMenuDelegate {
                 self?.openWindow()
             }
         }
+        if args.contains("--open-sensors") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+                guard let self else { return }
+                self.demoRestoreAccessory = true
+                NSApp.setActivationPolicy(.regular)
+                NSApp.activate(ignoringOtherApps: true)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                    self?.popSensorsForDemo()
+                }
+            }
+        }
+    }
+
+    /// The tracked root menu closes on any focus change and ignores synthetic
+    /// presses, so screenshots pop the Sensors submenu directly, anchored at
+    /// the status item.
+    private func popSensorsForDemo() {
+        guard let button = statusItem?.button else { return }
+        let location = NSPoint(x: button.bounds.midX, y: button.bounds.midY)
+        let event = NSEvent.mouseEvent(with: .leftMouseDown, location: location, modifierFlags: [],
+                                       timestamp: ProcessInfo.processInfo.systemUptime,
+                                       windowNumber: button.window?.windowNumber ?? 0, context: nil,
+                                       eventNumber: 0, clickCount: 1, pressure: 1)
+        guard let event else { return }
+        let submenu = makeSensorsSubmenu()
+        let started = Date()
+        NSMenu.popUpContextMenu(submenu, with: event, for: button)
+        if Date().timeIntervalSince(started) < 0.2 {
+            guard let frame = button.window.map({ $0.convertToScreen(button.convert(button.bounds, to: nil)) }) else { return }
+            submenu.popUp(positioning: nil, at: NSPoint(x: frame.minX, y: frame.minY - 4), in: nil)
+        }
     }
 
     func refreshTitle() {
@@ -80,7 +111,13 @@ final class MenuBarController: NSObject, NSMenuDelegate {
                 NSApp.setActivationPolicy(.accessory)
             }
         }
-        if menu === sensorsSubmenu { sensorsOpen = false }
+        if menu === sensorsSubmenu {
+            sensorsOpen = false
+            if demoRestoreAccessory {
+                demoRestoreAccessory = false
+                NSApp.setActivationPolicy(.accessory)
+            }
+        }
     }
 
     // MARK: menu construction
@@ -199,6 +236,11 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
     private func addSensors(to menu: NSMenu) {
         let container = NSMenuItem(title: "Sensors", action: nil, keyEquivalent: "")
+        container.submenu = makeSensorsSubmenu()
+        menu.addItem(container)
+    }
+
+    private func makeSensorsSubmenu() -> NSMenu {
         let submenu = NSMenu()
         submenu.autoenablesItems = false
         submenu.delegate = self
@@ -241,8 +283,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         let open = NSMenuItem(title: "Sensors window…", action: #selector(openWindow), keyEquivalent: "s")
         open.target = self
         submenu.addItem(open)
-        container.submenu = submenu
-        menu.addItem(container)
+        return submenu
     }
 
     private func addControls(to menu: NSMenu) {
