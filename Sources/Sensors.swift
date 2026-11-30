@@ -86,12 +86,16 @@ final class SensorCatalog {
             // keys that sit far cooler, so an average over the whole group reads
             // tens of degrees below the cores it is supposed to represent.
             let cores = Self.coreFamily(of: members)
-            coreKeys[group] = cores
+            // TCMb is the firmware's own CPU average: individual core keys
+            // occasionally blip to ~2° for a tick, which would crash any family
+            // mean, while TCMb rides through it smoothly.
+            let averageKeys = (group == .cpu && members.contains("TCMb")) ? ["TCMb"] : cores
+            coreKeys[group] = averageKeys
             if group == .cpu || group == .gpu {
                 rows.append(Self.summary(group: group, keys: members, aggregation: .maximum))
-                rows.append(Self.summary(group: group, keys: cores, aggregation: .average))
+                rows.append(Self.summary(group: group, keys: averageKeys, aggregation: .average))
             } else {
-                rows.append(Self.summary(group: group, keys: cores, aggregation: .average))
+                rows.append(Self.summary(group: group, keys: averageKeys, aggregation: .average))
             }
             if rows.count >= Self.rowLimit { break }
         }
@@ -116,9 +120,10 @@ final class SensorCatalog {
         case (.average, 1): name = group.title
         case (.average, _): name = "\(group.title) avg"
         }
+        let detail = keys.count == 1 ? keys[0] : "\(keys.count) × \(String(keys[0].prefix(2))) · peak \(keys[0])"
         return SensorSummary(id: "g:\(group.rawValue):\(aggregation.rawValue)",
                              title: name,
-                             detail: keys.count == 1 ? keys[0] : "\(keys.count) × \(String(keys[0].prefix(2))) · peak \(keys[0])",
+                             detail: detail,
                              keys: keys,
                              aggregation: aggregation)
     }
@@ -130,7 +135,10 @@ final class SensorCatalog {
     /// Recomputed from the live readings every tick, so a collapsed row tracks the
     /// family it stands for instead of freezing on its discovery value.
     func liveValue(of summary: SensorSummary, readings: [String: Double]) -> Double? {
-        let values = summary.keys.compactMap { readings[$0] }.filter { $0 > 0 && $0 < 140 }
+        // Averages additionally drop sub-10° readings: core keys blip to ~2° for
+        // a tick, and a family mean that trusts them crashes tens of degrees.
+        let floor = summary.aggregation == .average ? 10.0 : 0.0
+        let values = summary.keys.compactMap { readings[$0] }.filter { $0 > floor && $0 < 140 }
         guard !values.isEmpty else { return nil }
         switch summary.aggregation {
         case .maximum: return values.max()
