@@ -92,6 +92,7 @@ final class Engine {
     private var forcedMaxUntil: Date?
     private var nextHelperProbe = Date.distantPast
     private var conflictPolls = 0
+    private var conflictRaised = false
 
     // MARK: lifecycle
 
@@ -205,7 +206,16 @@ final class Engine {
             if abs(fan.commanded - want) > max(40, (fan.maximum - fan.minimum) * 0.03) { mismatch = true }
         }
         conflictPolls = mismatch ? conflictPolls + 1 : 0
-        guard conflictPolls == 3 else { return }
+        guard conflictPolls == 3 else {
+            // The warning is otherwise sticky, and would keep accusing a tool
+            // that has long since stopped rewriting.
+            if conflictPolls == 0 && conflictRaised {
+                conflictRaised = false
+                lastEvent = "Competing tool stopped; profile control resumed"
+            }
+            return
+        }
+        conflictRaised = true
         lastEvent = "Another tool is rewriting fan targets: quit competing fan apps"
         notify(lastEvent ?? "")
     }
