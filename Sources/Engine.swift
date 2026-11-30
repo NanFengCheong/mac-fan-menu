@@ -8,7 +8,7 @@ struct Settings: Codable {
     var profileID = ProfileLibrary.automaticID
     var overrides: [String: String] = [:]
     var customProfile: Profile?
-    var pollSeconds = 2.0
+    var pollSeconds = 1.0
     var criticalTemp = 95.0
     var recoverTemp = 82.0
     var thermalOverrideEnabled = true
@@ -21,6 +21,13 @@ struct Settings: Codable {
     static func load() -> Settings {
         guard let data = UserDefaults.standard.data(forKey: defaultsKey),
               let decoded = try? JSONDecoder().decode(Settings.self, from: data) else { return Settings() }
+        // 2.0 was the default before per-second polling; migrate it rather than
+        // keeping every existing install at the old cadence.
+        if decoded.pollSeconds == 2.0 {
+            var migrated = decoded
+            migrated.pollSeconds = 1.0
+            return migrated
+        }
         return decoded
     }
 

@@ -2,13 +2,13 @@
 
 A native macOS menu bar fan controller, built for Apple Silicon and obsessed with staying small.
 
-**372 KB app · ~15 MB memory at idle · ~0.3 % CPU · no daemons, no launch agents, no Electron.**
+**372 KB app · ~15 MB memory at idle · ~3 % CPU at 1-second polling · no daemons, no launch agents, no Electron.**
 
 Macs Fan Control is a great tool that ships a privileged daemon, a background updater and a couple of dozen megabytes to move two fans. Fan Menu does the same job from a single 372 KB binary: it reads the SMC directly, writes fan targets through an 80 KB setuid helper that exists only for the duration of each write, and gets out of the way.
 
 ## Features
 
-- **Live menu bar readout** — hottest temperature, RPM, and up to three sensors of your choice, refreshed every 2 s.
+- **Live menu bar readout** — hottest temperature, RPM, and up to three sensors of your choice, refreshed every second — including inside an open menu.
 - **Sensible sensor list** — the SMC exposes 3,400+ keys; Fan Menu walks them once, keeps the ones that carry real temperatures, and collapses families of identical sensors (100+ CPU core thermistors) into a single averaged row with the peak alongside. What you see is ten meaningful numbers, not a core dump.
 - **Profiles** — Firmware automatic, Silent, Balanced, Cool, Maximum, and an editable custom curve. Every profile scales to each fan's real min/max range.
 - **Per-fan control** — any fan can be pinned to a fixed RPM or put on a temperature curve referenced against the hottest sensor, CPU average, GPU average or battery temperature.

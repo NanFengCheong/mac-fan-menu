@@ -6,6 +6,10 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     private var statusItem: NSStatusItem?
     private let root = NSMenu()
     private let window = SensorWindowController()
+    private var liveRows: [(item: NSMenuItem, make: () -> String)] = []
+    private var sensorsSubmenu: NSMenu?
+    private var sensorsOpen = false
+    private var rootOpen = false
 
     func install() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -20,15 +24,41 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     }
 
     func refreshTitle() {
-        statusItem?.button?.title = engine.menuBarTitle()
+        // The title would re-resolve under an open menu for no benefit; the rows
+        // below it are the live readout.
+        if !rootOpen { statusItem?.button?.title = engine.menuBarTitle() }
         let fanText = engine.fans.map { "\($0.displayName) \(Int($0.actual.rounded())) rpm" }.joined(separator: "\n")
         statusItem?.button?.toolTip = (["Fan Menu — " + engine.state.title, fanText]
             + [engine.lastEvent ?? ""]).filter { !$0.isEmpty }.joined(separator: "\n")
+        refreshVisibleRows()
+    }
+
+    /// An open menu shows a frozen snapshot: walk the registered rows so numbers
+    /// keep ticking while the user is still reading the list.
+    private func refreshVisibleRows() {
+        guard root.items.contains(where: { $0.hasSubmenu }) || sensorsOpen else { return }
+        for row in liveRows {
+            let text = row.make()
+            if !text.isEmpty, row.item.title != text { row.item.title = text }
+        }
+    }
+
+    func menuWillOpen(_ menu: NSMenu) {
+        if menu === root { rootOpen = true }
+        if menu === sensorsSubmenu { sensorsOpen = true }
+    }
+
+    func menuDidClose(_ menu: NSMenu) {
+        if menu === root { rootOpen = false }
+        if menu === sensorsSubmenu { sensorsOpen = false }
     }
 
     // MARK: menu construction
 
     func menuNeedsUpdate(_ menu: NSMenu) {
+        // The Sensors submenu shares this delegate; only the root is rebuilt.
+        guard menu === root else { return }
+        liveRows.removeAll()
         menu.removeAllItems()
         addStateHeader(to: menu)
         menu.addItem(.separator())
@@ -43,10 +73,12 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         let header = NSMenuItem(title: engine.state.title, action: nil, keyEquivalent: "")
         header.isEnabled = false
         menu.addItem(header)
+        liveRows.append((header, { [weak self] in self?.engine.state.title ?? "" }))
         if let event = engine.lastEvent {
             let detail = NSMenuItem(title: event, action: nil, keyEquivalent: "")
             detail.isEnabled = false
             menu.addItem(detail)
+            liveRows.append((detail, { [weak self] in self?.engine.lastEvent ?? "" }))
         }
         if engine.helper != .ready {
             let warn = NSMenuItem(title: "Fan writes need the helper", action: #selector(installHelper), keyEquivalent: "")
@@ -85,6 +117,10 @@ final class MenuBarController: NSObject, NSMenuDelegate {
             let submenu = NSMenu()
             submenu.autoenablesItems = false
             let mode = engine.mode(for: fan)
+            liveRows.append((container, { [weak self] in
+                guard let self, let fan = self.engine.fans.first(where: { $0.index == fan.index }) else { return "" }
+                return "\(fan.displayName) — \(Int(fan.actual.rounded())) rpm"
+            }))
             let automatic = NSMenuItem(title: "Automatic (firmware)", action: #selector(fanAutomatic(_:)), keyEquivalent: "")
             automatic.target = self
             automatic.representedObject = fan.index
@@ -130,6 +166,8 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         let container = NSMenuItem(title: "Sensors", action: nil, keyEquivalent: "")
         let submenu = NSMenu()
         submenu.autoenablesItems = false
+        submenu.delegate = self
+        sensorsSubmenu = submenu
 
         let automatic = NSMenuItem(title: "Menu bar: hottest sensor", action: #selector(useHotspot), keyEquivalent: "")
         automatic.target = self
@@ -154,6 +192,11 @@ final class MenuBarController: NSObject, NSMenuDelegate {
             item.state = shown.contains(entry.id) ? .on : .off
             item.isEnabled = shown.contains(entry.id) || shown.count < 3
             submenu.addItem(item)
+            liveRows.append((item, { [weak self] in
+                guard let self else { return "" }
+                let value = self.engine.value(for: entry.id).map { self.engine.formatTemp($0) } ?? "—"
+                return "\(value)  \(entry.label)"
+            }))
         }
         submenu.addItem(.separator())
         let expand = NSMenuItem(title: engine.settings.showAllSensors ? "Show only polled sensors" : "Show all sensor keys",
