@@ -1,0 +1,7 @@
+# macOS artifacts
+build/
+.DS_Store
+*.o
+*.dSYM/
+.swiftpm/
+.build/
