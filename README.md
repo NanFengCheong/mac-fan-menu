@@ -6,6 +6,12 @@ A native macOS menu bar fan controller, built for Apple Silicon and obsessed wit
 
 Macs Fan Control is a great tool that ships a privileged daemon, a background updater and a couple of dozen megabytes to move two fans. Fan Menu does the same job from a single 372 KB binary: it reads the SMC directly, writes fan targets through an 80 KB setuid helper that exists only for the duration of each write, and gets out of the way.
 
+<p align="center">
+  <img src="docs/menu.png" width="400" alt="Fan Menu open in the menu bar">
+  &nbsp;&nbsp;&nbsp;
+  <img src="docs/window.png" width="500" alt="Sensor and fan window">
+</p>
+
 ## Features
 
 - **Live menu bar readout** — hottest temperature, RPM, and up to three sensors of your choice, refreshed every second — including inside an open menu.

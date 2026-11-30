@@ -23,6 +23,30 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         refreshTitle()
     }
 
+    /// Synthetic clicks from other processes cannot open a status-item menu,
+    /// so the app can be asked to open its own UI (screenshots, demos).
+    private var demoRestoreAccessory = false
+
+    func handleLaunchFlags() {
+        let args = CommandLine.arguments
+        if args.contains("--open-menu") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+                guard let self, let button = self.statusItem?.button else { return }
+                self.demoRestoreAccessory = true
+                NSApp.setActivationPolicy(.regular)
+                NSApp.activate(ignoringOtherApps: true)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                    button.performClick(nil)
+                }
+            }
+        }
+        if args.contains("--open-window") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+                self?.openWindow()
+            }
+        }
+    }
+
     func refreshTitle() {
         // The title would re-resolve under an open menu for no benefit; the rows
         // below it are the live readout.
@@ -49,7 +73,13 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     }
 
     func menuDidClose(_ menu: NSMenu) {
-        if menu === root { rootOpen = false }
+        if menu === root {
+            rootOpen = false
+            if demoRestoreAccessory {
+                demoRestoreAccessory = false
+                NSApp.setActivationPolicy(.accessory)
+            }
+        }
         if menu === sensorsSubmenu { sensorsOpen = false }
     }
 

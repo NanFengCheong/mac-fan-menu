@@ -200,7 +200,9 @@ final class SensorWindowController: NSObject, NSWindowDelegate {
         let critical = NSSlider(value: engine.settings.criticalTemp, minValue: 70, maxValue: 105,
                                 target: self, action: #selector(criticalChanged(_:)))
         critical.isContinuous = false
-        critical.widthAnchor.constraint(equalToConstant: 330).isActive = true
+        // Shares its row with the threshold label inside a 360-wide column;
+        // at 330 the label clips off the window edge.
+        critical.widthAnchor.constraint(equalToConstant: 230).isActive = true
         let criticalText = NSTextField(labelWithString: "")
         criticalText.font = NSFont.systemFont(ofSize: 11)
         criticalLabel = criticalText
@@ -209,7 +211,7 @@ final class SensorWindowController: NSObject, NSWindowDelegate {
         let recover = NSSlider(value: engine.settings.recoverTemp, minValue: 55, maxValue: 95,
                                target: self, action: #selector(recoverChanged(_:)))
         recover.isContinuous = false
-        recover.widthAnchor.constraint(equalToConstant: 330).isActive = true
+        recover.widthAnchor.constraint(equalToConstant: 230).isActive = true
         let recoverText = NSTextField(labelWithString: "")
         recoverText.font = NSFont.systemFont(ofSize: 11)
         recoverLabel = recoverText
