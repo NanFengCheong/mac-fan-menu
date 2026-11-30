@@ -84,7 +84,7 @@ Fan control means trusting a tool with your fans. Fan Menu:
 - clamps every target to the fan's reported min/max;
 - keeps a plain-Swift, ~2,000-line, dependency-free codebase you can read in one sitting.
 
-If Macs Fan Control (or another fan tool) is installed, quit and uninstall it first — its privileged helper wins writes and Fan Menu will warn you that it is being overridden.
+Quit any other fan-control tool first — its privileged helper wins writes and Fan Menu will warn you that it is being overridden.
 
 ## Repository layout
 
