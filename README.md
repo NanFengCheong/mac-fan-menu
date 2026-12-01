@@ -44,7 +44,7 @@ open "$(brew --prefix)/opt/fan-menu/FanMenu.app"
 Building from source means Gatekeeper never sees a quarantined binary. The formula prints the exact path it installed to. Grant write access once by clicking **Install write helper** in the Sensors window (a single admin dialog), or from the shell:
 
 ```sh
-sudo install -m 4555 -o root -o wheel \
+sudo install -m 4555 -o root -g wheel \
   "$(brew --prefix)/opt/fan-menu/FanMenu.app/Contents/Helpers/fanmenu-helper" \
   /usr/local/bin/fanmenu-helper
 ```
