@@ -9,6 +9,7 @@ struct Settings: Codable {
     var overrides: [String: String] = [:]
     var customProfile: Profile?
     var pollSeconds = 1.0
+    var rampSeconds = 20.0
     var criticalTemp = 95.0
     var recoverTemp = 82.0
     var thermalOverrideEnabled = true
@@ -17,6 +18,33 @@ struct Settings: Codable {
     var showAllSensors = false
 
     static let defaultsKey = "fanmenu.settings.v1"
+
+    private enum CodingKeys: String, CodingKey {
+        case menuBarKeys, showFanRPM, profileID, overrides, customProfile, pollSeconds, rampSeconds
+        case criticalTemp, recoverTemp, thermalOverrideEnabled, restoreAutoOnQuit, fahrenheit, showAllSensors
+    }
+
+    init() {}
+
+    /// Hand-rolled because the synthesized initializer refuses a blob that
+    /// predates any field added since, which would silently reset every
+    /// preference rather than just missing the new one.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        menuBarKeys = try container.decodeIfPresent([String].self, forKey: .menuBarKeys) ?? []
+        showFanRPM = try container.decodeIfPresent(Bool.self, forKey: .showFanRPM) ?? true
+        profileID = try container.decodeIfPresent(String.self, forKey: .profileID) ?? ProfileLibrary.automaticID
+        overrides = try container.decodeIfPresent([String: String].self, forKey: .overrides) ?? [:]
+        customProfile = try container.decodeIfPresent(Profile.self, forKey: .customProfile)
+        pollSeconds = try container.decodeIfPresent(Double.self, forKey: .pollSeconds) ?? 1.0
+        rampSeconds = try container.decodeIfPresent(Double.self, forKey: .rampSeconds) ?? 20.0
+        criticalTemp = try container.decodeIfPresent(Double.self, forKey: .criticalTemp) ?? 95.0
+        recoverTemp = try container.decodeIfPresent(Double.self, forKey: .recoverTemp) ?? 82.0
+        thermalOverrideEnabled = try container.decodeIfPresent(Bool.self, forKey: .thermalOverrideEnabled) ?? true
+        restoreAutoOnQuit = try container.decodeIfPresent(Bool.self, forKey: .restoreAutoOnQuit) ?? true
+        fahrenheit = try container.decodeIfPresent(Bool.self, forKey: .fahrenheit) ?? false
+        showAllSensors = try container.decodeIfPresent(Bool.self, forKey: .showAllSensors) ?? false
+    }
 
     static func load() -> Settings {
         guard let data = UserDefaults.standard.data(forKey: defaultsKey),
@@ -86,6 +114,9 @@ final class Engine {
     private let writeQueue = DispatchQueue(label: "fanmenu.write", qos: .utility)
     private var writeInFlight = false
     private var appliedTargets: [Int: Double] = [:]
+    private var desiredTargets: [Int: Double] = [:]
+    private var rampClock: [Int: Date] = [:]
+    private var rampPump: Timer?
     private var manualFans: Set<Int> = []
     private var consecutiveReadFailures = 0
     private var sensorFault = false
@@ -129,6 +160,7 @@ final class Engine {
     func shutdown() {
         timer?.invalidate()
         timer = nil
+        stopRampPump()
         guard settings.restoreAutoOnQuit else { return }
         releaseControl(reason: "app quit", synchronous: true)
     }
@@ -270,7 +302,8 @@ final class Engine {
 
     func setOverride(_ mode: FanMode, for fanIndex: Int) {
         settings.overrides[String(fanIndex)] = FanModeCodec.encode(mode)
-        appliedTargets[fanIndex] = nil
+        // The ramp keeps its position on purpose: restarting it from the fan's
+        // current speed would make a mid-flight retarget dip backwards first.
         evaluate()
         publish()
     }
@@ -279,13 +312,19 @@ final class Engine {
         settings.profileID = profileID
         settings.overrides.removeAll()
         appliedTargets.removeAll()
+        desiredTargets.removeAll()
+        rampClock.removeAll()
         evaluate()
         publish()
     }
 
     func forceMaximum(seconds: Int = 60) {
         forcedMaxUntil = Date().addingTimeInterval(TimeInterval(seconds))
-        for fan in fans { appliedTargets[fan.index] = nil }
+        for fan in fans {
+            appliedTargets[fan.index] = nil
+            desiredTargets[fan.index] = nil
+            rampClock[fan.index] = nil
+        }
         evaluate()
         publish()
     }
@@ -305,6 +344,13 @@ final class Engine {
 
     func applyPollInterval() { reschedule() }
 
+    /// A slower ramp only bites at the next write, but a faster or instant one
+    /// should relieve a fan already creeping upward.
+    func applyRampSetting() {
+        evaluate()
+        publish()
+    }
+
     func recheckHelper() {
         helper = HelperBridge.availability
         nextHelperProbe = Date().addingTimeInterval(helper == .ready ? 30 : 5)
@@ -318,6 +364,9 @@ final class Engine {
         let pairs = manualFans.map { ("F\($0)Md", Double(0)) }
         manualFans.removeAll()
         appliedTargets.removeAll()
+        desiredTargets.removeAll()
+        rampClock.removeAll()
+        stopRampPump()
         state = .automatic
         lastEvent = "Released control (\(reason))"
         guard helper == .ready else { return }
@@ -341,7 +390,8 @@ final class Engine {
     // MARK: control loop
 
     private func evaluate() {
-        guard !fans.isEmpty, !pausedByUser, !sensorFault, !writeInFlight else { return }
+        guard !fans.isEmpty, !pausedByUser, !sensorFault else { return }
+        if writeInFlight { pumpRamp(); return }
         if helper != .ready, Date() >= nextHelperProbe {
             helper = HelperBridge.availability
             nextHelperProbe = Date().addingTimeInterval(30)
@@ -361,7 +411,8 @@ final class Engine {
             }
         }
 
-        let forcing = state == .thermalOverride || (forcedMaxUntil.map { $0 > Date() } ?? false)
+        let now = Date()
+        let forcing = state == .thermalOverride || (forcedMaxUntil.map { $0 > now } ?? false)
         var pairs: [(key: String, value: Double)] = []
         var toManual = Set<Int>()
         var toAuto = Set<Int>()
@@ -373,31 +424,101 @@ final class Engine {
                     pairs.append(("F\(fan.index)Md", 0))
                     toAuto.insert(fan.index)
                     appliedTargets[fan.index] = nil
+                    desiredTargets.removeValue(forKey: fan.index)
+                    rampClock.removeValue(forKey: fan.index)
                 }
                 continue
             }
             guard let target = resolved.targetRPM(minimum: fan.minimum, maximum: fan.maximum, referenceTemp: temp)
             else { continue }
-            let rounded = (target / 5).rounded() * 5
-            if let previous = appliedTargets[fan.index],
-               abs(previous - rounded) <= max(20, (fan.maximum - fan.minimum) * 0.015) { continue }
-            pairs.append(("F\(fan.index)Tg", rounded))
-            if !manualFans.contains(fan.index) { pairs.append(("F\(fan.index)Md", 1)) }
-            toManual.insert(fan.index)
-            appliedTargets[fan.index] = rounded
+            let desired = quantizeRPM(target)
+            desiredTargets[fan.index] = desired
+            switch rampStep(for: fan, desired: desired, forcing: forcing, now: now) {
+            case .settled:
+                desiredTargets.removeValue(forKey: fan.index)
+            case .hold:
+                break
+            case .apply(let value):
+                pairs.append(("F\(fan.index)Tg", value))
+                if !manualFans.contains(fan.index) { pairs.append(("F\(fan.index)Md", 1)) }
+                toManual.insert(fan.index)
+                appliedTargets[fan.index] = value
+                rampClock[fan.index] = now
+                if abs(value - desired) <= 1 { desiredTargets.removeValue(forKey: fan.index) }
+            }
         }
 
         guard !pairs.isEmpty else {
             if !forcing { state = manualFans.isEmpty ? .automatic : .controlled }
+            pumpRamp()
             return
         }
         if helper != .ready {
-            for index in toManual { appliedTargets[index] = nil }
+            for index in toManual {
+                appliedTargets[index] = nil
+                desiredTargets.removeValue(forKey: index)
+                rampClock.removeValue(forKey: index)
+            }
             state = .unavailable(reason: helper == .absent ? "write helper not installed" : "helper unusable")
             if lastEvent == nil { lastEvent = state.title }
             return
         }
         submit(pairs: pairs, toManual: toManual, toAuto: toAuto, thermal: forcing)
+        pumpRamp()
+    }
+
+    private enum RampStep {
+        case apply(Double)
+        case settled
+        case hold
+    }
+
+    /// How far a fan may move toward `desired` this pass. The firmware slews to
+    /// whatever target it is given as fast as it likes, so pacing a change —
+    /// which is the whole difference between a fan that breathes and one that
+    /// revs — has to happen before the write.
+    private func rampStep(for fan: FanState, desired: Double, forcing: Bool, now: Date) -> RampStep {
+        let written = appliedTargets[fan.index]
+        if forcing { return written.map { abs($0 - desired) <= 1 ? .settled : .apply(desired) } ?? .apply(desired) }
+        guard let written else {
+            // Taking over from the governor: hand off at the speed the fan is
+            // already turning, otherwise the first manual write is itself a rev.
+            return .apply(quantizeRPM(min(max(fan.actual, fan.minimum), fan.maximum)))
+        }
+        let gap = desired - written
+        if abs(gap) <= max(20, fan.spanLength * 0.015) { return .settled }
+        guard let rate = rampRate(for: fan) else { return .apply(desired) }
+        let allowance = rate * max(0, now.timeIntervalSince(rampClock[fan.index] ?? now))
+        guard abs(gap) > allowance else { return .apply(desired) }
+        let next = quantizeRPM(written + (gap > 0 ? allowance : -allowance))
+        return next == written ? .hold : .apply(next)
+    }
+
+    /// RPM per second across a fan's own range; nil means change instantly.
+    private func rampRate(for fan: FanState) -> Double? {
+        guard settings.rampSeconds > 0 else { return nil }
+        return fan.spanLength / settings.rampSeconds
+    }
+
+    private func quantizeRPM(_ rpm: Double) -> Double { (rpm / 5).rounded() * 5 }
+
+    /// Ramps need sub-poll-rate pacing: at a 10 s refresh a 20 s ramp would be
+    /// two steps, so nudge once a second until the target is reached.
+    private func pumpRamp() {
+        guard !desiredTargets.isEmpty, helper == .ready, rampPump == nil else { return }
+        let next = Timer(timeInterval: 1, repeats: false) { [weak self] _ in
+            guard let self else { return }
+            self.rampPump = nil
+            self.evaluate()
+            self.publish()
+        }
+        RunLoop.main.add(next, forMode: .common)
+        rampPump = next
+    }
+
+    private func stopRampPump() {
+        rampPump?.invalidate()
+        rampPump = nil
     }
 
     private func submit(pairs: [(key: String, value: Double)], toManual: Set<Int>, toAuto: Set<Int>, thermal: Bool) {
@@ -413,7 +534,12 @@ final class Engine {
                     self.manualFans.subtract(toAuto)
                     if !thermal { self.state = self.manualFans.isEmpty ? .automatic : .controlled }
                 case .failure(let error):
-                    for index in toManual { self.appliedTargets[index] = nil }
+                    for index in toManual {
+                        self.appliedTargets[index] = nil
+                        self.desiredTargets.removeValue(forKey: index)
+                        self.rampClock.removeValue(forKey: index)
+                    }
+                    self.stopRampPump()
                     self.helper = .unusable
                     self.lastEvent = error.message
                     self.state = .unavailable(reason: error.message)

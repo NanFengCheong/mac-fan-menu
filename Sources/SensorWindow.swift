@@ -14,6 +14,13 @@ final class SensorWindowController: NSObject, NSWindowDelegate {
     private var pollPopup: NSPopUpButton?
     private var refreshTimer: Timer?
 
+    /// Seconds a fan is given to cross its own minimum-to-maximum range; 0 applies
+    /// a target immediately.
+    static let rampChoices: [Double] = [0, 10, 20, 40, 90]
+    static func rampTitle(_ seconds: Double) -> String {
+        seconds < 1 ? "Immediate" : "\(Int(seconds)) s"
+    }
+
     func show() {
         if let window {
             window.makeKeyAndOrderFront(nil)
@@ -190,6 +197,18 @@ final class SensorWindowController: NSObject, NSWindowDelegate {
             fanRows[fan.index] = (title, popup, slider)
         }
 
+        stack.addArrangedSubview(sectionTitle("Ramp speed"))
+        let ramp = NSPopUpButton(frame: .zero, pullsDown: false)
+        ramp.addItems(withTitles: Self.rampChoices.map(Self.rampTitle))
+        ramp.selectItem(at: Self.rampChoices.firstIndex(of: engine.settings.rampSeconds) ?? 2)
+        ramp.target = self
+        ramp.action = #selector(rampChanged(_:))
+        ramp.widthAnchor.constraint(equalToConstant: 150).isActive = true
+        let rampHint = NSTextField(labelWithString: "to cross a fan's full range")
+        rampHint.font = NSFont.systemFont(ofSize: 11)
+        rampHint.textColor = .tertiaryLabelColor
+        stack.addArrangedSubview(horizontal([ramp, rampHint]))
+
         stack.addArrangedSubview(sectionTitle("Automatic fallback"))
         let thermal = NSButton(checkboxWithTitle: "Force maximum when the hottest sensor is critical",
                                target: self, action: #selector(toggleThermal))
@@ -356,6 +375,11 @@ final class SensorWindowController: NSObject, NSWindowDelegate {
     @objc private func pollChanged(_ sender: NSPopUpButton) {
         engine.settings.pollSeconds = Double([1, 2, 5, 10][max(0, sender.indexOfSelectedItem)])
         engine.applyPollInterval()
+    }
+
+    @objc private func rampChanged(_ sender: NSPopUpButton) {
+        engine.settings.rampSeconds = Self.rampChoices[max(0, sender.indexOfSelectedItem)]
+        engine.applyRampSetting()
     }
 
     @objc private func installHelper() {

@@ -146,6 +146,7 @@ struct FanState {
 
     var displayName: String { index == 0 ? "Fan 1" : "Fan \(index + 1)" }
     var span: ClosedRange<Double> { minimum...(max(maximum, minimum + 100)) }
+    var spanLength: Double { max(maximum - minimum, 100) }
 
     func clamped(_ rpm: Double) -> Double { min(max(rpm, minimum), maximum) }
 }
